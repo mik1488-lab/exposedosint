@@ -132,9 +132,6 @@ async def select_site(callback: CallbackQuery):
         return
 
     name, domain = SITES[site]
-
-    await callback.answer("Запускаю поиск...")
-
     status = await callback.message.answer(
         f"🔎 Ищу публичные страницы на {name}...\n"
         "Пожалуйста, подожди."
