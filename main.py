@@ -1,8 +1,8 @@
+
 import os
 import asyncio
-import secrets
-
 from aiohttp import web
+
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
@@ -15,6 +15,8 @@ from aiogram.webhook.aiohttp_server import (
 TOKEN = os.getenv("bot_token")
 HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME")
 PORT = int(os.getenv("PORT", "10000"))
+WEBHOOK_PATH = "/webhook"
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 
 if not TOKEN:
     raise RuntimeError("Не задан bot_token")
@@ -22,14 +24,14 @@ if not TOKEN:
 if not HOSTNAME:
     raise RuntimeError("Не найден RENDER_EXTERNAL_HOSTNAME")
 
-WEBHOOK_PATH = "/webhook"
+if not WEBHOOK_SECRET:
+    raise RuntimeError("Не задан WEBHOOK_SECRET")
+
 WEBHOOK_URL = f"https://{HOSTNAME}{WEBHOOK_PATH}"
-WEBHOOK_SECRET = secrets.token_urlsafe(32)
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
-# Последний введённый ник для каждого пользователя
 usernames = {}
 
 SITES = {
@@ -44,7 +46,7 @@ SITES = {
 async def start(message: Message):
     await message.answer(
         "🔎 EXPOSED OSINT\n\n"
-        "Отправь никнейм, чтобы выбрать площадку.\n"
+        "Отправь никнейм для поиска публичного профиля.\n"
         "Доступны Telegram, VK, TikTok и Instagram.\n\n"
         "/help — помощь"
     )
@@ -56,7 +58,7 @@ async def help_command(message: Message):
         "📌 Команды:\n"
         "/start — запуск\n"
         "/help — помощь\n\n"
-        "Отправь никнейм для поиска публичного профиля."
+        "Отправь никнейм, чтобы выбрать площадку."
     )
 
 
@@ -86,8 +88,7 @@ async def username_search(message: Message):
     builder.adjust(2)
 
     await message.answer(
-        f"🔍 Никнейм: @{username}\n\n"
-        "Выбери площадку:",
+        f"🔍 Никнейм: @{username}\n\nВыбери площадку:",
         reply_markup=builder.as_markup()
     )
 
@@ -115,7 +116,7 @@ async def select_site(callback: CallbackQuery):
     await callback.message.answer(
         f"🔎 Площадка: {name}\n"
         f"👤 Никнейм: @{username}\n\n"
-        f"🔗 Ссылка на профиль:\n{profile_url}\n\n"
+        f"🔗 Публичный профиль:\n{profile_url}\n\n"
         "⚠️ Существование аккаунта не подтверждено."
     )
 
@@ -130,8 +131,14 @@ async def on_startup(bot: Bot):
     print("EXPOSED OSINT: Webhook запущен!")
 
 
+async def on_shutdown(bot: Bot):
+    await bot.delete_webhook()
+    await bot.session.close()
+
+
 async def main():
     dp.startup.register(on_startup)
+    dp.shutdown.register(on_shutdown)
 
     app = web.Application()
 
