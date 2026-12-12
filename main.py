@@ -177,19 +177,15 @@ async def select_site(callback: CallbackQuery):
             "принадлежность страницы одному человеку.",
             "Проверяй источники самостоятельно."
         ])
-
         await status.edit_text("\n".join(report))
 
-       except Exception:
-        await status.edit_text(
-            "⚠️ Не удалось выполнить поиск.\n\n"
-            "Возможные причины:\n"
-            "• Временная ошибка Tavily.\n"
-            "• Ограничение бесплатного режима.\n"
-            "• Проблема с подключением.\n\n"
-            "Попробуй позднее."
-        )
+    except Exception as e:
+        print("TAVILY ERROR:", repr(e))
 
+        await status.edit_text(
+            "⚠️ Ошибка поиска Tavily.\n"
+            "Подробности находятся в Logs Render."
+        )
 async def on_startup(bot: Bot):
     await bot.set_webhook(
         WEBHOOK_URL,
