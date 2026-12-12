@@ -150,11 +150,23 @@ async def main():
 
     setup_application(app, dp, bot=bot)
 
-    web.run_app(
-        app,
-        host="0.0.0.0",
-        port=PORT
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    site = web.TCPSite(
+        runner,
+        "0.0.0.0",
+        PORT
     )
+
+    await site.start()
+
+    print("EXPOSED OSINT: Webhook запущен!")
+
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
 
 
 if __name__ == "__main__":
