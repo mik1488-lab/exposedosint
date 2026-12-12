@@ -1,20 +1,36 @@
-
 import os
 import asyncio
-from urllib.parse import quote
+import secrets
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.webhook.aiohttp_server import (
+    SimpleRequestHandler,
+    setup_application,
+)
 
 TOKEN = os.getenv("bot_token")
+HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME")
+PORT = int(os.getenv("PORT", "10000"))
 
 if not TOKEN:
-    raise RuntimeError("Не задан токен bot_token в Render Environment")
+    raise RuntimeError("Не задан bot_token")
+
+if not HOSTNAME:
+    raise RuntimeError("Не найден RENDER_EXTERNAL_HOSTNAME")
+
+WEBHOOK_PATH = "/webhook"
+WEBHOOK_URL = f"https://{HOSTNAME}{WEBHOOK_PATH}"
+WEBHOOK_SECRET = secrets.token_urlsafe(32)
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
+
+# Последний введённый ник для каждого пользователя
+usernames = {}
 
 SITES = {
     "telegram": ("Telegram", "https://t.me/"),
@@ -23,14 +39,16 @@ SITES = {
     "instagram": ("Instagram", "https://www.instagram.com/"),
 }
 
+
 @dp.message(Command("start"))
 async def start(message: Message):
     await message.answer(
         "🔎 EXPOSED OSINT\n\n"
-        "Отправь мне никнейм, и я покажу "
-        "площадки для поиска публичного профиля.\n\n"
-        "Команда /help — помощь."
+        "Отправь никнейм, чтобы выбрать площадку.\n"
+        "Доступны Telegram, VK, TikTok и Instagram.\n\n"
+        "/help — помощь"
     )
+
 
 @dp.message(Command("help"))
 async def help_command(message: Message):
@@ -38,27 +56,31 @@ async def help_command(message: Message):
         "📌 Команды:\n"
         "/start — запуск\n"
         "/help — помощь\n\n"
-        "Просто отправь никнейм для выбора площадки."
+        "Отправь никнейм для поиска публичного профиля."
     )
+
 
 @dp.message(F.text)
 async def username_search(message: Message):
     username = message.text.strip().lstrip("@")
 
-    if not username or len(username) > 64:
-        await message.answer("❌ Некорректный никнейм.")
+    if (
+        not username
+        or len(username) > 64
+        or " " in username
+        or "/" in username
+    ):
+        await message.answer("❌ Отправь корректный никнейм.")
         return
 
-    if " " in username or "/" in username:
-        await message.answer("❌ Отправь только один никнейм.")
-        return
+    usernames[message.from_user.id] = username
 
     builder = InlineKeyboardBuilder()
 
     for key, (name, _) in SITES.items():
         builder.button(
             text=f"🔎 {name}",
-            callback_data=f"site:{key}:{username}"
+            callback_data=f"site:{key}"
         )
 
     builder.adjust(2)
@@ -69,31 +91,64 @@ async def username_search(message: Message):
         reply_markup=builder.as_markup()
     )
 
+
 @dp.callback_query(F.data.startswith("site:"))
 async def select_site(callback: CallbackQuery):
-    _, site, username = callback.data.split(":", 2)
+    site = callback.data.split(":", 1)[1]
 
     if site not in SITES:
-        await callback.answer("Неизвестная площадка", show_alert=True)
+        await callback.answer("Неизвестная площадка")
+        return
+
+    username = usernames.get(callback.from_user.id)
+
+    if not username:
+        await callback.answer(
+            "Сначала отправь никнейм заново.",
+            show_alert=True
+        )
         return
 
     name, base_url = SITES[site]
-    profile_url = base_url + quote(username, safe="")
+    profile_url = base_url + username
 
     await callback.message.answer(
         f"🔎 Площадка: {name}\n"
         f"👤 Никнейм: @{username}\n\n"
-        f"🔗 Публичный профиль:\n{profile_url}\n\n"
-        "⚠️ Ссылка сформирована автоматически. "
-        "Существование аккаунта ещё не подтверждено."
+        f"🔗 Ссылка на профиль:\n{profile_url}\n\n"
+        "⚠️ Существование аккаунта не подтверждено."
     )
 
     await callback.answer()
 
+
+async def on_startup(bot: Bot):
+    await bot.set_webhook(
+        WEBHOOK_URL,
+        secret_token=WEBHOOK_SECRET
+    )
+    print("EXPOSED OSINT: Webhook запущен!")
+
+
 async def main():
-    print("EXPOSED OSINT запущен!")
-    await dp.start_polling(bot)
+    dp.startup.register(on_startup)
+
+    app = web.Application()
+
+    SimpleRequestHandler(
+        dispatcher=dp,
+        bot=bot,
+        secret_token=WEBHOOK_SECRET
+    ).register(app, path=WEBHOOK_PATH)
+
+    setup_application(app, dp, bot=bot)
+
+    web.run_app(
+        app,
+        host="0.0.0.0",
+        port=PORT
+    )
+
 
 if __name__ == "__main__":
     asyncio.run(main())
-
