@@ -180,7 +180,7 @@ async def select_site(callback: CallbackQuery):
 
         await status.edit_text("\n".join(report))
 
-    except Exception:
+       except Exception:
         await status.edit_text(
             "⚠️ Не удалось выполнить поиск.\n\n"
             "Возможные причины:\n"
@@ -189,7 +189,6 @@ async def select_site(callback: CallbackQuery):
             "• Проблема с подключением.\n\n"
             "Попробуй позднее."
         )
-
 
 async def on_startup(bot: Bot):
     await bot.set_webhook(
