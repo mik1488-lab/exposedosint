@@ -101,16 +101,16 @@ async def username_search(message: Message):
 async def search_public_pages(username, domain):
     query = f'site:{domain} "{username}"'
 
-    response = await asyncio.to_thread(
-        tavily.search,
-        query,
-        search_depth="basic",
-        max_results=5
+    return await asyncio.wait_for(
+        asyncio.to_thread(
+            tavily.search,
+            query,
+            search_depth="basic",
+            max_results=5
+        ),
+        timeout=20
     )
-
-    return response.get("results", [])
-
-
+    
 @dp.callback_query(F.data.startswith("site:"))
 async def select_site(callback: CallbackQuery):
     site = callback.data.split(":", 1)[1]
