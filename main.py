@@ -113,8 +113,11 @@ async def search_public_pages(username, domain):
     
 @dp.callback_query(F.data.startswith("site:"))
 async def select_site(callback: CallbackQuery):
-    site = callback.data.split(":", 1)[1]
+    print("BUTTON CLICK:", callback.data)
 
+    await callback.answer("Кнопка получена!")
+
+    site = callback.data.split(":", 1)[1]
     if site not in SITES:
         await callback.answer("Неизвестная площадка")
         return
