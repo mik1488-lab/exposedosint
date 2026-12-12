@@ -1,11 +1,14 @@
 
+
 import os
 import asyncio
+import re
+from urllib.parse import quote_plus
 from aiohttp import web
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.webhook.aiohttp_server import (
     SimpleRequestHandler,
@@ -32,13 +35,11 @@ WEBHOOK_URL = f"https://{HOSTNAME}{WEBHOOK_PATH}"
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
-usernames = {}
-
 SITES = {
-    "telegram": ("Telegram", "https://t.me/"),
-    "vk": ("VK", "https://vk.com/"),
-    "tiktok": ("TikTok", "https://www.tiktok.com/@"),
-    "instagram": ("Instagram", "https://www.instagram.com/"),
+    "telegram": ("Telegram", "t.me"),
+    "vk": ("VK", "vk.com"),
+    "tiktok": ("TikTok", "tiktok.com"),
+    "instagram": ("Instagram", "instagram.com"),
 }
 
 
@@ -46,8 +47,9 @@ SITES = {
 async def start(message: Message):
     await message.answer(
         "🔎 EXPOSED OSINT\n\n"
-        "Отправь никнейм для поиска публичного профиля.\n"
-        "Доступны Telegram, VK, TikTok и Instagram.\n\n"
+        "Отправь никнейм для поиска.\n"
+        "Выбери социальную сеть, в которой хочешь "
+        "проверить публичные упоминания.\n\n"
         "/help — помощь"
     )
 
@@ -58,7 +60,7 @@ async def help_command(message: Message):
         "📌 Команды:\n"
         "/start — запуск\n"
         "/help — помощь\n\n"
-        "Отправь никнейм, чтобы выбрать площадку."
+        "Отправь никнейм, затем выбери соцсеть."
     )
 
 
@@ -69,58 +71,37 @@ async def username_search(message: Message):
     if (
         not username
         or len(username) > 64
-        or " " in username
-        or "/" in username
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", username)
     ):
-        await message.answer("❌ Отправь корректный никнейм.")
+        await message.answer(
+            "❌ Отправь корректный никнейм без пробелов."
+        )
         return
-
-    usernames[message.from_user.id] = username
 
     builder = InlineKeyboardBuilder()
 
-    for key, (name, _) in SITES.items():
+    for key, (name, domain) in SITES.items():
+        query = f'site:{domain} "{username}"'
+        search_url = (
+            "https://www.google.com/search?q="
+            + quote_plus(query)
+        )
+
         builder.button(
             text=f"🔎 {name}",
-            callback_data=f"site:{key}"
+            url=search_url
         )
 
     builder.adjust(2)
 
     await message.answer(
-        f"🔍 Никнейм: @{username}\n\nВыбери площадку:",
+        f"🔍 Поиск по нику: @{username}\n\n"
+        "Выбери социальную сеть:\n\n"
+        "Результаты откроются в Google. "
+        "Если совпадений нет, поиск может ничего не показать.\n"
+        "Совпадение ника не подтверждает владельца аккаунта.",
         reply_markup=builder.as_markup()
     )
-
-
-@dp.callback_query(F.data.startswith("site:"))
-async def select_site(callback: CallbackQuery):
-    site = callback.data.split(":", 1)[1]
-
-    if site not in SITES:
-        await callback.answer("Неизвестная площадка")
-        return
-
-    username = usernames.get(callback.from_user.id)
-
-    if not username:
-        await callback.answer(
-            "Сначала отправь никнейм заново.",
-            show_alert=True
-        )
-        return
-
-    name, base_url = SITES[site]
-    profile_url = base_url + username
-
-    await callback.message.answer(
-        f"🔎 Площадка: {name}\n"
-        f"👤 Никнейм: @{username}\n\n"
-        f"🔗 Публичный профиль:\n{profile_url}\n\n"
-        "⚠️ Существование аккаунта не подтверждено."
-    )
-
-    await callback.answer()
 
 
 async def on_startup(bot: Bot):
